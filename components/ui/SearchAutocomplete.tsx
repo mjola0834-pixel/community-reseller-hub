@@ -1,7 +1,14 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useMemo } from "react";
-import { Search as SearchIcon, X } from "lucide-react";
+import {
+  Search as SearchIcon,
+  X,
+  Clock,
+  TrendingUp,
+  Store,
+  Package,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 
 interface Suggestion {
@@ -14,6 +21,12 @@ interface Suggestion {
   score?: number;
 }
 
+interface TrendingCategory {
+  id: string;
+  name: string;
+  emoji: string;
+}
+
 const RECENT_KEY = "recent_searches_v1";
 
 export default function SearchAutocomplete({
@@ -21,11 +34,17 @@ export default function SearchAutocomplete({
   className = "",
   inputClassName = "",
   placeholder = "Search",
+  size = "default",
+  trendingCategories = [],
+  onQueryChange,
 }: {
   initial?: string;
   className?: string;
   inputClassName?: string;
   placeholder?: string;
+  size?: "default" | "lg";
+  trendingCategories?: TrendingCategory[];
+  onQueryChange?: (query: string) => void;
 }) {
   const router = useRouter();
   const [query, setQuery] = useState(initial);
@@ -55,6 +74,11 @@ export default function SearchAutocomplete({
   );
   const lastShortQueryTimeRef = useRef<number>(0);
   const [isFocused, setIsFocused] = useState(false);
+
+  // Sync with external initial prop changes
+  useEffect(() => {
+    setQuery(initial);
+  }, [initial]);
 
   // Close on outside click
   useEffect(() => {
@@ -87,7 +111,6 @@ export default function SearchAutocomplete({
     const q = query.trim();
     if (!q) return;
 
-    // Throttle short single-letter queries to avoid spamming the server
     const now = Date.now();
     if (q.length === 1) {
       if (now - lastShortQueryTimeRef.current < 400) {
@@ -148,6 +171,7 @@ export default function SearchAutocomplete({
     saveRecent(q);
     setOpen(false);
     setActiveIndex(-1);
+    onQueryChange?.(q);
     router.push(`/search?q=${encodeURIComponent(q)}`);
   };
 
@@ -155,6 +179,11 @@ export default function SearchAutocomplete({
     const next = recent.filter((r) => r !== term);
     setRecent(next);
     localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+  };
+
+  const handleClearAllRecent = () => {
+    setRecent([]);
+    localStorage.removeItem(RECENT_KEY);
   };
 
   const items = useMemo(() => {
@@ -218,15 +247,21 @@ export default function SearchAutocomplete({
   }, [startsWithItems, otherItems]);
   const startsWithCount = startsWithItems.length;
 
+  const hasQuery = query.trim().length > 0;
+  const showIdleOverlay =
+    open && !hasQuery && (recent.length > 0 || trendingCategories.length > 0);
+  const showResultsOverlay = open && hasQuery && visibleItems.length > 0;
+
+  const isLarge = size === "lg";
+
   return (
     <div className={`relative w-full ${className}`} ref={containerRef}>
       <div className="w-full relative group">
-        <SearchIcon className="absolute left-6 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
-        <span
-          className={`absolute left-14 top-1/2 -translate-y-1/2 text-sm text-zinc-400 pointer-events-none transition-opacity ${isFocused || query ? "opacity-0" : "opacity-60"}`}
-        >
-          {placeholder}
-        </span>
+        <SearchIcon
+          className={`absolute top-1/2 -translate-y-1/2 text-zinc-400 group-focus-within:text-zinc-600 transition-colors ${
+            isLarge ? "left-5 w-5 h-5" : "left-4 w-4 h-4"
+          }`}
+        />
         <input
           type="text"
           aria-label="Search"
@@ -238,13 +273,21 @@ export default function SearchAutocomplete({
               ? `${listboxIdRef.current}-item-${activeIndex}`
               : undefined
           }
-          className={`w-full bg-zinc-100 border-none rounded-full py-3.5 pl-14 pr-4 text-sm font-semibold focus:outline-none focus:ring-4 focus:ring-zinc-900/5 focus:bg-zinc-200 transition-all ${inputClassName}`}
+          placeholder={placeholder}
+          className={`w-full bg-zinc-100 border-none rounded-full font-medium focus:outline-none focus:ring-2 focus:ring-zinc-900/10 focus:bg-white focus:shadow-lg transition-all ${
+            isLarge
+              ? "py-4 pl-14 pr-12 text-base"
+              : "py-3 pl-12 pr-10 text-sm"
+          } ${inputClassName}`}
           value={query}
           onChange={(e) => {
             setQuery(e.currentTarget.value);
             setOpen(true);
           }}
-          onFocus={() => setIsFocused(true)}
+          onFocus={() => {
+            setIsFocused(true);
+            setOpen(true);
+          }}
           onBlur={() => setIsFocused(false)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
@@ -267,46 +310,138 @@ export default function SearchAutocomplete({
             }
           }}
         />
+        {hasQuery && (
+          <button
+            type="button"
+            onClick={() => {
+              setQuery("");
+              onQueryChange?.("");
+              setSuggestions({ products: [], sellers: [] });
+              setCorrection(null);
+            }}
+            className={`absolute top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-400 hover:text-zinc-600 hover:bg-zinc-200 transition-colors ${
+              isLarge ? "right-4" : "right-3"
+            }`}
+            aria-label="Clear search"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
       </div>
 
-      {open && visibleItems.length > 0 && (
-        <div className="absolute z-40 left-0 right-0 mt-2 bg-white rounded-xl shadow-lg border overflow-hidden">
-          <div className="px-3 py-2 border-b flex items-center justify-between">
-            <div className="text-sm text-zinc-500">Suggestions</div>
-            <div className="text-xs text-zinc-400">
-              {loading ? (
-                <span className="animate-spin inline-block w-3 h-3 border-2 border-zinc-400 border-t-transparent rounded-full" />
-              ) : null}
-            </div>
-          </div>
-
-          {correction && correction.toLowerCase() !== query.toLowerCase() && (
-            <div className="px-4 py-2 text-sm bg-zinc-50 border-b flex items-center justify-between">
-              <div className="text-zinc-700">
-                Did you mean{" "}
+      {/* Idle overlay: recent searches + trending categories */}
+      {showIdleOverlay && (
+        <div className="absolute z-50 left-0 right-0 mt-2 bg-white rounded-2xl shadow-xl border border-zinc-100 overflow-hidden">
+          {recent.length > 0 && (
+            <div className="p-3">
+              <div className="flex items-center justify-between px-2 mb-2">
+                <span className="text-xs font-semibold text-zinc-500 uppercase tracking-wide">
+                  Recent
+                </span>
                 <button
-                  className="underline font-medium ml-1"
                   onMouseDown={(e) => {
                     e.preventDefault();
-                    setQuery(correction || "");
-                    handleSubmit(correction || undefined);
+                    handleClearAllRecent();
                   }}
+                  className="text-xs text-zinc-400 hover:text-zinc-600 transition-colors"
                 >
-                  {correction}
+                  Clear all
                 </button>
-                ?
               </div>
+              <div className="space-y-0.5">
+                {recent.map((term) => (
+                  <div
+                    key={term}
+                    className="flex items-center gap-3 px-2 py-2 rounded-xl hover:bg-zinc-50 cursor-pointer group"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      handleSubmit(term);
+                    }}
+                  >
+                    <Clock className="w-4 h-4 text-zinc-300 flex-shrink-0" />
+                    <span className="text-sm text-zinc-700 flex-grow truncate">
+                      {term}
+                    </span>
+                    <button
+                      onMouseDown={(e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+                        handleClearRecent(term);
+                      }}
+                      className="opacity-0 group-hover:opacity-100 p-1 text-zinc-400 hover:text-zinc-600 transition-opacity"
+                      aria-label={`Remove ${term}`}
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {trendingCategories.length > 0 && (
+            <div className={`p-3 ${recent.length > 0 ? "border-t border-zinc-100" : ""}`}>
+              <div className="flex items-center gap-1.5 px-2 mb-3">
+                <TrendingUp className="w-3.5 h-3.5 text-zinc-400" />
+                <span className="text-xs font-semibold text-zinc-500 uppercase tracking-wide">
+                  Popular Categories
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2 px-1">
+                {trendingCategories.map((cat) => (
+                  <button
+                    key={cat.id}
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      handleSubmit(cat.name);
+                    }}
+                    className="flex items-center gap-1.5 px-3 py-1.5 bg-zinc-100 hover:bg-zinc-200 rounded-full text-sm text-zinc-700 transition-colors"
+                  >
+                    <span>{cat.emoji}</span>
+                    <span>{cat.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Results overlay: autocomplete suggestions */}
+      {showResultsOverlay && (
+        <div className="absolute z-50 left-0 right-0 mt-2 bg-white rounded-2xl shadow-xl border border-zinc-100 overflow-hidden">
+          {loading && (
+            <div className="px-4 py-2 flex items-center gap-2 border-b border-zinc-50">
+              <span className="animate-spin inline-block w-3 h-3 border-2 border-zinc-300 border-t-transparent rounded-full" />
+              <span className="text-xs text-zinc-400">Searching...</span>
+            </div>
+          )}
+
+          {correction && correction.toLowerCase() !== query.toLowerCase() && (
+            <div className="px-4 py-2.5 bg-zinc-50 border-b border-zinc-100">
+              <span className="text-sm text-zinc-500">Did you mean </span>
+              <button
+                className="text-sm font-semibold text-zinc-900 hover:underline"
+                onMouseDown={(e) => {
+                  e.preventDefault();
+                  setQuery(correction || "");
+                  handleSubmit(correction || undefined);
+                }}
+              >
+                {correction}
+              </button>
+              <span className="text-sm text-zinc-500">?</span>
             </div>
           )}
 
           <ul
             id={listboxIdRef.current}
             role="listbox"
-            className="max-h-64 overflow-auto"
+            className="max-h-80 overflow-auto py-1"
           >
             {startsWithCount > 0 && (
-              <li className="px-4 py-2 text-xs font-black text-zinc-500">
-                Starts with
+              <li className="px-4 py-1.5 text-xs font-semibold text-zinc-400 uppercase tracking-wide">
+                Best matches
               </li>
             )}
 
@@ -322,20 +457,29 @@ export default function SearchAutocomplete({
                   key={`${it.type}-${it.id}-${idx}`}
                   role="option"
                   aria-selected={isActive}
-                  className={`px-4 py-3 text-sm cursor-pointer hover:bg-zinc-50 flex justify-between items-center ${isActive ? "bg-zinc-50" : ""}`}
+                  className={`px-4 py-2.5 cursor-pointer flex items-center gap-3 transition-colors ${
+                    isActive ? "bg-zinc-100" : "hover:bg-zinc-50"
+                  }`}
                   onMouseDown={(e) => {
                     e.preventDefault();
                     handleSubmit(it.label);
                   }}
                 >
-                  <span className="truncate">
+                  {it.type === "product" ? (
+                    <Package className="w-4 h-4 text-zinc-300 flex-shrink-0" />
+                  ) : (
+                    <Store className="w-4 h-4 text-zinc-300 flex-shrink-0" />
+                  )}
+                  <span className="text-sm truncate">
                     {parts.map((part, i) =>
                       part.toLowerCase() === (query || "").toLowerCase() ? (
-                        <mark key={i} className="bg-yellow-200 px-0.5 rounded">
+                        <span key={i} className="font-semibold text-zinc-900">
                           {part}
-                        </mark>
+                        </span>
                       ) : (
-                        <span key={i}>{part}</span>
+                        <span key={i} className="text-zinc-500">
+                          {part}
+                        </span>
                       ),
                     )}
                   </span>
@@ -343,20 +487,11 @@ export default function SearchAutocomplete({
               );
             })}
 
-            {otherItems.length === 0 && startsWithCount === 0 && !loading ? (
-              <li className="px-4 py-3 text-sm text-zinc-500">
-                No suggestions —{" "}
-                <button
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    router.push(`/search?q=${encodeURIComponent(query)}`);
-                  }}
-                  className="underline"
-                >
-                  see full results
-                </button>
+            {otherItems.length > 0 && startsWithCount > 0 && (
+              <li className="px-4 py-1.5 text-xs font-semibold text-zinc-400 uppercase tracking-wide mt-1">
+                More suggestions
               </li>
-            ) : null}
+            )}
 
             {otherItems.map((it, oIdx) => {
               const idx = startsWithCount + oIdx;
@@ -371,20 +506,31 @@ export default function SearchAutocomplete({
                   key={`${it.type}-${it.id}-${idx}`}
                   role="option"
                   aria-selected={isActive}
-                  className={`px-4 py-3 text-sm cursor-pointer hover:bg-zinc-50 flex justify-between items-center ${isActive ? "bg-zinc-50" : ""}`}
+                  className={`px-4 py-2.5 cursor-pointer flex items-center gap-3 transition-colors ${
+                    isActive ? "bg-zinc-100" : "hover:bg-zinc-50"
+                  }`}
                   onMouseDown={(e) => {
                     e.preventDefault();
                     handleSubmit(it.label);
                   }}
                 >
-                  <span className="truncate">
+                  {it.type === "product" ? (
+                    <Package className="w-4 h-4 text-zinc-300 flex-shrink-0" />
+                  ) : it.type === "seller" ? (
+                    <Store className="w-4 h-4 text-zinc-300 flex-shrink-0" />
+                  ) : (
+                    <Clock className="w-4 h-4 text-zinc-300 flex-shrink-0" />
+                  )}
+                  <span className="text-sm truncate flex-grow">
                     {parts.map((part, i) =>
                       part.toLowerCase() === (query || "").toLowerCase() ? (
-                        <mark key={i} className="bg-yellow-200 px-0.5 rounded">
+                        <span key={i} className="font-semibold text-zinc-900">
                           {part}
-                        </mark>
+                        </span>
                       ) : (
-                        <span key={i}>{part}</span>
+                        <span key={i} className="text-zinc-500">
+                          {part}
+                        </span>
                       ),
                     )}
                   </span>
@@ -395,7 +541,7 @@ export default function SearchAutocomplete({
                         e.preventDefault();
                         handleClearRecent(it.label);
                       }}
-                      className="ml-2 text-zinc-400 hover:text-zinc-600"
+                      className="p-1 text-zinc-300 hover:text-zinc-500 transition-colors"
                       aria-label={`Clear recent ${it.label}`}
                     >
                       <X className="w-3 h-3" />
@@ -405,15 +551,22 @@ export default function SearchAutocomplete({
               );
             })}
 
-            <li className="px-4 py-2 border-t text-sm text-zinc-600">
+            {visibleItems.length === 0 && !loading && (
+              <li className="px-4 py-3 text-sm text-zinc-400 text-center">
+                No results found
+              </li>
+            )}
+
+            <li className="border-t border-zinc-100 mt-1">
               <button
                 onMouseDown={(e) => {
                   e.preventDefault();
-                  router.push(`/search?q=${encodeURIComponent(query)}`);
+                  handleSubmit();
                 }}
-                className="w-full text-left font-medium"
+                className="w-full px-4 py-2.5 text-sm font-medium text-zinc-600 hover:bg-zinc-50 text-left flex items-center gap-2 transition-colors"
               >
-                See all results
+                <SearchIcon className="w-4 h-4 text-zinc-400" />
+                See all results for &ldquo;{query}&rdquo;
               </button>
             </li>
           </ul>

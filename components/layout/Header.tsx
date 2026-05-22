@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { getViewerUserId } from "@/lib/viewer-session";
@@ -15,9 +15,12 @@ interface HeaderProps {
 
 export function Header({ onMenuClick }: HeaderProps) {
   const router = useRouter();
+  const pathname = usePathname();
   const supabase = createClient();
   const [user, setUser] = useState<any>(null);
   const [profile, setProfile] = useState<any>(null);
+
+  const isSearchPage = pathname === "/search";
 
   useEffect(() => {
     async function fetchUser() {
@@ -39,33 +42,40 @@ export function Header({ onMenuClick }: HeaderProps) {
   }, [supabase]);
 
   return (
-    <header className="sticky top-0 w-full bg-white/80 backdrop-blur-md border-b border-zinc-50 z-50">
-      <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
-        <div className="flex items-center gap-4 lg:hidden">
+    <header className="sticky top-0 w-full bg-white/80 backdrop-blur-md border-b border-zinc-100 z-50">
+      <div className="max-w-7xl mx-auto px-4 md:px-6 h-16 flex items-center gap-4">
+        {/* Mobile: hamburger + logo */}
+        <div className="flex items-center gap-3 lg:hidden">
           <button
             onClick={onMenuClick}
-            className="p-2 text-zinc-900 hover:bg-zinc-50 rounded-xl transition-colors"
+            className="p-2 text-zinc-700 hover:bg-zinc-100 rounded-xl transition-colors"
           >
-            <Menu className="w-6 h-6" />
+            <Menu className="w-5 h-5" />
           </button>
           <Link href="/" className="flex items-center gap-2 group">
-            <div className="w-8 h-8 bg-zinc-900 rounded-full flex items-center justify-center transition-transform group-hover:scale-110 shadow-md">
-              <Search className="w-4 h-4 text-white" />
+            <div className="w-7 h-7 bg-zinc-900 rounded-full flex items-center justify-center">
+              <Search className="w-3.5 h-3.5 text-white" />
             </div>
-            <span className="font-black text-xl tracking-tighter text-zinc-900">
+            <span className="font-black text-lg tracking-tighter text-zinc-900">
               NearByt
             </span>
           </Link>
         </div>
 
-        <div className="hidden lg:block flex-grow max-w-2xl">
-          <SearchAutocomplete placeholder="Search local finds..." />
-        </div>
+        {/* Desktop search bar — hidden on /search page to avoid duplicate */}
+        {!isSearchPage && (
+          <div className="hidden lg:block flex-grow max-w-2xl">
+            <SearchAutocomplete placeholder="Search products, sellers..." />
+          </div>
+        )}
 
-        <div className="flex items-center gap-2">
-          <button 
+        {/* Spacer when search is hidden */}
+        {isSearchPage && <div className="hidden lg:block flex-grow" />}
+
+        <div className="flex items-center gap-1 ml-auto">
+          <button
             onClick={() => router.push("/search")}
-            className="lg:hidden p-2 text-zinc-900 hover:bg-zinc-50 rounded-full transition-colors"
+            className="lg:hidden p-2 text-zinc-700 hover:bg-zinc-100 rounded-full transition-colors"
             aria-label="Search"
           >
             <Search className="w-5 h-5" />
@@ -73,25 +83,25 @@ export function Header({ onMenuClick }: HeaderProps) {
 
           {user && <NotificationBell userId={user.id} />}
 
-          <div className="hidden lg:block h-6 w-px bg-zinc-100 mx-2" />
+          <div className="hidden lg:block h-5 w-px bg-zinc-200 mx-1" />
 
           {user ? (
             <button
               onClick={() => router.push("/account")}
-              className="flex items-center gap-2 p-1.5 hover:bg-zinc-50 rounded-full transition-all group"
+              className="flex items-center gap-2 p-1 hover:bg-zinc-100 rounded-full transition-all group"
             >
               <img
                 src={profile?.avatar_url || "https://picsum.photos/200"}
                 alt="Profile"
-                className="w-10 h-10 rounded-full border-2 border-white shadow-sm group-hover:border-zinc-200 transition-all"
+                className="w-8 h-8 rounded-full border-2 border-white shadow-sm group-hover:border-zinc-200 transition-all"
                 referrerPolicy="no-referrer"
               />
               <div className="hidden xl:block text-left mr-2">
-                <div className="text-[11px] font-black tracking-tight text-zinc-900 leading-none">
+                <div className="text-xs font-bold text-zinc-900 leading-none">
                   {profile?.full_name || profile?.username || "User"}
                 </div>
                 {profile?.role === "seller" && (
-                  <div className="text-[9px] font-bold text-zinc-400 uppercase tracking-widest mt-1">
+                  <div className="text-[9px] font-semibold text-zinc-400 uppercase tracking-wider mt-0.5">
                     Seller
                   </div>
                 )}
@@ -100,7 +110,7 @@ export function Header({ onMenuClick }: HeaderProps) {
           ) : (
             <button
               onClick={() => router.push("/login")}
-              className="flex items-center gap-2 px-4 py-2 bg-zinc-900 text-white rounded-full text-sm font-black uppercase tracking-wider hover:bg-zinc-800 transition-all"
+              className="flex items-center gap-2 px-4 py-2 bg-zinc-900 text-white rounded-full text-sm font-bold hover:bg-zinc-800 transition-all"
             >
               Login
             </button>

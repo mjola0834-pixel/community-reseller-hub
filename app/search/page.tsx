@@ -8,7 +8,7 @@ import {
   useLayoutEffect,
   useMemo,
 } from "react";
-import { Store } from "lucide-react";
+import { Store, Compass } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { ProductCard } from "@/components/ui/ProductCard";
@@ -84,6 +84,15 @@ export default function SearchPage() {
   const sellersTabRef = useRef<HTMLButtonElement>(null);
   const [tabUnderline, setTabUnderline] = useState({ left: 0, width: 0 });
   const [tabUnderlineReady, setTabUnderlineReady] = useState(false);
+
+  // Collect unique tags from search results for guided search chips
+  const guidedTags = useMemo(() => {
+    const tagSet = new Set<string>();
+    products.forEach((p) => {
+      (p.tags || []).forEach((t) => tagSet.add(t));
+    });
+    return Array.from(tagSet).slice(0, 8);
+  }, [products]);
 
   const measureTabUnderline = useCallback(() => {
     const active =
@@ -201,7 +210,6 @@ export default function SearchPage() {
             : undefined;
 
         if (tab === "products") {
-          // Try the search_products RPC first, fallback to direct query
           const { data: rpcData, error: rpcError } = await supabase.rpc(
             "search_products",
             {
@@ -302,66 +310,120 @@ export default function SearchPage() {
 
   const results = tab === "products" ? products : sellers;
 
-  return (
-    <div className="max-w-7xl mx-auto px-4 md:px-6 pb-24 md:pb-12 pt-8">
-      {/* Non-sticky header elements */}
-      <div className="space-y-6 mb-6">
-        <SearchAutocomplete initial={query} />
+  const trendingCategories = useMemo(
+    () =>
+      categories.slice(0, 6).map((c) => ({
+        id: c.id,
+        name: c.name,
+        emoji: c.emoji,
+      })),
+    [categories],
+  );
 
-        {currentProfile?.role === "seller" && (
-          <button
-            onClick={() => router.push(`/${currentProfile.username}`)}
-            className="flex items-center gap-3 w-full p-4 bg-zinc-900 text-white rounded-[2rem] hover:bg-zinc-800 transition-all shadow-lg"
-          >
-            <div className="w-10 h-10 bg-zinc-800 rounded-full flex items-center justify-center">
-              <Store className="w-5 h-5" />
-            </div>
-            <div className="text-left">
-              <p className="text-xs font-black uppercase tracking-widest text-zinc-400">
-                Your Store
-              </p>
-              <p className="text-sm font-bold">View your seller profile</p>
-            </div>
-          </button>
+  return (
+    <div className="max-w-7xl mx-auto px-4 md:px-6 pb-24 md:pb-12">
+      {/* Pinterest-style search header */}
+      <div className="pt-6 pb-4 space-y-4">
+        <div className="flex items-center gap-3 mb-1">
+          <Compass className="w-5 h-5 text-zinc-400" />
+          <h1 className="text-lg font-bold text-zinc-900">Explore</h1>
+        </div>
+
+        {/* Primary search input — large variant */}
+        <SearchAutocomplete
+          initial={query}
+          size="lg"
+          placeholder="Search products, sellers, tags..."
+          trendingCategories={trendingCategories}
+          onQueryChange={setQuery}
+        />
+
+        {/* Guided search tag chips (Pinterest-style) — shown after search */}
+        {query.trim() && guidedTags.length > 0 && (
+          <div className="flex flex-wrap gap-2 pt-1">
+            {guidedTags.map((tag) => (
+              <button
+                key={tag}
+                onClick={() => {
+                  setQuery(tag);
+                  router.push(`/search?q=${encodeURIComponent(tag)}`);
+                }}
+                className={`px-3 py-1.5 rounded-full text-sm transition-colors ${
+                  query.trim().toLowerCase() === tag.toLowerCase()
+                    ? "bg-zinc-900 text-white"
+                    : "bg-zinc-100 text-zinc-600 hover:bg-zinc-200"
+                }`}
+              >
+                {tag}
+              </button>
+            ))}
+          </div>
         )}
       </div>
 
-      {/* Navigation Tabs & Filters */}
-      <div className="bg-white pt-4 pb-6 space-y-6">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div
-            ref={tabsBarRef}
-            className="relative flex gap-8 border-b border-zinc-100"
-          >
+      {/* Seller store link */}
+      {currentProfile?.role === "seller" && (
+        <button
+          onClick={() => router.push(`/${currentProfile.username}`)}
+          className="flex items-center gap-3 w-full p-3 mb-4 bg-zinc-50 border border-zinc-100 text-zinc-900 rounded-2xl hover:bg-zinc-100 transition-all"
+        >
+          <div className="w-9 h-9 bg-zinc-200 rounded-full flex items-center justify-center">
+            <Store className="w-4 h-4 text-zinc-600" />
+          </div>
+          <div className="text-left">
+            <p className="text-xs font-semibold text-zinc-400 uppercase tracking-wide">
+              Your Store
+            </p>
+            <p className="text-sm font-medium text-zinc-700">
+              View your seller profile
+            </p>
+          </div>
+        </button>
+      )}
+
+      {/* Tabs & results count */}
+      <div className="border-b border-zinc-100 mb-6">
+        <div className="flex items-end justify-between">
+          <div ref={tabsBarRef} className="relative flex gap-1">
             <button
               ref={productsTabRef}
               type="button"
               onClick={() => setTab("products")}
-              className={`pb-4 text-xs font-black uppercase tracking-[0.2em] transition-colors duration-300 ${
+              className={`px-4 pb-3 pt-2 text-sm font-semibold transition-colors relative ${
                 tab === "products"
-                  ? "text-indigo-600"
+                  ? "text-zinc-900"
                   : "text-zinc-400 hover:text-zinc-600"
               }`}
             >
-              Products ({products.length})
+              Products
+              {!loading && (
+                <span className="ml-1.5 text-xs text-zinc-400 font-normal">
+                  {products.length}
+                </span>
+              )}
             </button>
             <button
               ref={sellersTabRef}
               type="button"
               onClick={() => setTab("sellers")}
-              className={`pb-4 text-xs font-black uppercase tracking-[0.2em] transition-colors duration-300 ${
+              className={`px-4 pb-3 pt-2 text-sm font-semibold transition-colors relative ${
                 tab === "sellers"
-                  ? "text-indigo-600"
+                  ? "text-zinc-900"
                   : "text-zinc-400 hover:text-zinc-600"
               }`}
             >
-              Sellers ({sellers.length})
+              Sellers
+              {!loading && (
+                <span className="ml-1.5 text-xs text-zinc-400 font-normal">
+                  {sellers.length}
+                </span>
+              )}
             </button>
             <div
               aria-hidden
-              className={`absolute bottom-0 h-1 bg-indigo-600 rounded-t-full ${
+              className={`absolute bottom-0 h-0.5 bg-zinc-900 rounded-full ${
                 tabUnderlineReady
-                  ? "transition-[left,width] duration-500 ease-[cubic-bezier(0.32,0.72,0,1)] motion-reduce:transition-none"
+                  ? "transition-[left,width] duration-300 ease-out"
                   : ""
               }`}
               style={{
@@ -371,33 +433,34 @@ export default function SearchPage() {
             />
           </div>
 
-          <div className="flex items-center gap-3">
-            <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest">
-              {results.length} results matching &quot;{query || "everything"}&quot;
+          {query.trim() && (
+            <span className="text-sm text-zinc-400 pb-3">
+              {results.length} result{results.length !== 1 ? "s" : ""}
             </span>
-          </div>
+          )}
         </div>
-
-        {tab === "products" && (
-          <div className="pt-2">
-            <CategoryFilter
-              categories={categories}
-              selectedId={selectedCat}
-              onSelect={setSelectedCat}
-              showVirtualCategories={true}
-            />
-          </div>
-        )}
       </div>
 
-      <div className="mt-8 min-h-[40vh]">
+      {/* Category filter for products */}
+      {tab === "products" && (
+        <div className="mb-6">
+          <CategoryFilter
+            categories={categories}
+            selectedId={selectedCat}
+            onSelect={setSelectedCat}
+            showVirtualCategories={true}
+          />
+        </div>
+      )}
+
+      {/* Results grid */}
+      <div className="min-h-[40vh]">
         {loading ? (
           <div
-            key="loading"
             className={
               tab === "products"
-                ? "columns-2 md:columns-3 lg:columns-4 xl:columns-5 gap-2 md:gap-4 lg:gap-6 space-y-2 md:space-y-4 lg:space-y-6"
-                : "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8"
+                ? "columns-2 md:columns-3 lg:columns-4 xl:columns-5 gap-3 md:gap-4 space-y-3 md:space-y-4"
+                : "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
             }
           >
             {Array.from({ length: 8 }).map((_, i) => (
@@ -415,8 +478,8 @@ export default function SearchPage() {
             key={`${tab}-${selectedCat}-${debouncedQuery}`}
             className={
               tab === "products"
-                ? "columns-2 md:columns-3 lg:columns-4 xl:columns-5 gap-2 md:gap-4 lg:gap-6 space-y-2 md:space-y-4 lg:space-y-6 [content-visibility:auto]"
-                : "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8"
+                ? "columns-2 md:columns-3 lg:columns-4 xl:columns-5 gap-3 md:gap-4 space-y-3 md:space-y-4 [content-visibility:auto]"
+                : "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
             }
           >
             {tab === "products"
@@ -443,17 +506,16 @@ export default function SearchPage() {
                 ))}
           </div>
         ) : (
-          <div className="py-40 text-center flex flex-col items-center gap-8">
-            <div className="w-24 h-24 bg-white rounded-[2rem] border border-zinc-100 flex items-center justify-center text-5xl shadow-sm filter grayscale opacity-20">
-              🔍
+          <div className="py-32 text-center flex flex-col items-center gap-6">
+            <div className="w-16 h-16 bg-zinc-100 rounded-2xl flex items-center justify-center">
+              <Compass className="w-8 h-8 text-zinc-300" />
             </div>
             <div className="space-y-2">
-              <h3 className="text-2xl font-black text-zinc-900 tracking-tight">
+              <h3 className="text-xl font-bold text-zinc-900">
                 No results found
               </h3>
-              <p className="text-sm font-medium text-zinc-400 max-w-xs mx-auto leading-relaxed">
-                We couldn&apos;t find anything matching your search. Try
-                broadening your keywords.
+              <p className="text-sm text-zinc-400 max-w-sm mx-auto">
+                Try different keywords or browse categories above.
               </p>
             </div>
             <button
@@ -462,9 +524,9 @@ export default function SearchPage() {
                 setSelectedCat("all");
                 router.push("/search");
               }}
-              className="px-8 py-3 bg-zinc-900 text-white rounded-2xl text-xs font-black uppercase tracking-widest hover:bg-zinc-800 transition-colors"
+              className="px-6 py-2.5 bg-zinc-900 text-white rounded-full text-sm font-medium hover:bg-zinc-800 transition-colors"
             >
-              Clear Filters
+              Clear filters
             </button>
           </div>
         )}
